@@ -1,8 +1,9 @@
 # Freedom DDD 框架
 
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://github.com/8treenet/freedom/blob/master/LICENSE) [![Go Reference](https://pkg.go.dev/badge/github.com/8treenet/freedom.svg)](https://pkg.go.dev/github.com/8treenet/freedom) [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/8treenet/freedom)
-[![GitHub release](https://img.shields.io/github/v/release/8treenet/freedom.svg)](https://github.com/8treenet/freedom/releases)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://github.com/8treenet/freedom/blob/master/LICENSE) [![Go Reference](https://pkg.go.dev/badge/github.com/8treenet/freedom.svg)](https://pkg.go.dev/github.com/8treenet/freedom) [![Go Version](https://img.shields.io/github/go-mod/go-version/8treenet/freedom?logo=go&logoColor=white)](https://github.com/8treenet/freedom/blob/master/go.mod) [![Ask DeepWiki](https://img.shields.io/badge/Ask-DeepWiki-6366f1?logo=book&logoColor=white)](https://deepwiki.com/8treenet/freedom) [![GitHub release](https://img.shields.io/github/v/release/8treenet/freedom.svg)](https://github.com/8treenet/freedom/releases) [![Stars](https://img.shields.io/github/stars/8treenet/freedom?style=flat&label=Stars&logo=github&logoColor=white)](https://github.com/8treenet/freedom/stargazers)
+
 <img align="right" width="200px" src="https://raw.githubusercontent.com/8treenet/blog/master/img/freedom.png">
+
 ## 简介
 
 Freedom 是一个基于六边形架构（Hexagonal Architecture）的 Go 语言框架，专注于支持领域驱动设计（DDD）开发范式。本框架提供了完整的基础设施和工具链，帮助开发者构建可维护、可扩展的企业级应用。
