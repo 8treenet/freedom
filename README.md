@@ -1,119 +1,192 @@
-# Freedom DDD 框架
+<p align="center">
+  <img width="160" src="https://raw.githubusercontent.com/8treenet/blog/master/img/freedom.png" alt="Freedom">
+</p>
 
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://github.com/8treenet/freedom/blob/master/LICENSE) [![Go Reference](https://pkg.go.dev/badge/github.com/8treenet/freedom.svg)](https://pkg.go.dev/github.com/8treenet/freedom) [![Go Version](https://img.shields.io/github/go-mod/go-version/8treenet/freedom?logo=go&logoColor=white)](https://github.com/8treenet/freedom/blob/master/go.mod) [![Ask DeepWiki](https://img.shields.io/badge/Ask-DeepWiki-6366f1?logo=book&logoColor=white)](https://deepwiki.com/8treenet/freedom) [![GitHub release](https://img.shields.io/github/v/release/8treenet/freedom.svg)](https://github.com/8treenet/freedom/releases) [![Stars](https://img.shields.io/github/stars/8treenet/freedom?style=flat&label=Stars&logo=github&logoColor=white)](https://github.com/8treenet/freedom/stargazers)
+<p align="center">
+  Freedom 是一个用 Go 写 DDD 服务的框架。controller 只管收发，业务逻辑只认持久化接口，事务不用改函数签名。<br>
+  请求生命周期、依赖注入、缓存、领域事件、CRUD 生成，这些框架先做掉。
+</p>
 
-<img align="right" width="200px" src="https://raw.githubusercontent.com/8treenet/blog/master/img/freedom.png">
+<p align="center">
+  <a href="https://github.com/8treenet/freedom/blob/master/LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-blue.svg" alt="License"></a>
+  <a href="https://pkg.go.dev/github.com/8treenet/freedom"><img src="https://pkg.go.dev/badge/github.com/8treenet/freedom.svg" alt="Go Reference"></a>
+  <a href="https://github.com/8treenet/freedom/blob/master/go.mod"><img src="https://img.shields.io/github/go-mod/go-version/8treenet/freedom?logo=go&logoColor=white" alt="Go Version"></a>
+  <a href="https://deepwiki.com/8treenet/freedom"><img src="https://img.shields.io/badge/Ask-DeepWiki-6366f1?logo=book&logoColor=white" alt="Ask DeepWiki"></a>
+  <a href="https://github.com/8treenet/freedom/releases"><img src="https://img.shields.io/github/v/release/8treenet/freedom.svg" alt="GitHub release"></a>
+  <a href="https://github.com/8treenet/freedom/stargazers"><img src="https://img.shields.io/github/stars/8treenet/freedom?style=flat&label=Stars&logo=github&logoColor=white" alt="Stars"></a>
+</p>
 
-## 简介
+## 骨架
 
-Freedom 是一个基于六边形架构（Hexagonal Architecture）的 Go 语言框架，专注于支持领域驱动设计（DDD）开发范式。本框架提供了完整的基础设施和工具链，帮助开发者构建可维护、可扩展的企业级应用。
+生成项目后大概长这样：
 
-## 核心特性
+```
+myapp/
+├── adapter/
+│   ├── controller/     # 入站：HTTP
+│   └── repository/     # 出站：持久化 / 上游接口
+├── domain/
+│   ├── aggregate/      # 聚合：CQS 的命令与查询
+│   ├── entity/         # 实体：业务行为 + 领域事件
+│   ├── event/          # 领域事件
+│   ├── po/             # 持久化对象
+│   └── vo/             # 值对象
+├── infra/              # 基础设施
+└── config/             # 配置
+```
 
-### 架构支持
-- 完整实现六边形架构（端口和适配器模式）
-- 领域驱动设计（DDD）最佳实践支持
-- 依赖注入（DI）和依赖倒置原则（DIP）
-- 完全符合开闭原则的插件化设计
+- `domain`：实体、聚合、领域事件，业务规则都在这里。
+- `adapter`：入站接 HTTP 和消息，出站做持久化和上游接口调用。
+- `infra`：事务、缓存、HTTP 客户端这类东西，用的时候注入。
 
-### 框架集成
-- 无缝集成 Iris Web 框架
-- 支持 HTTP/H2C 服务端和客户端
-- 内置 Prometheus 监控集成
-- 支持 AOP（面向切面编程）
-- 基于 Worker 的无侵入 Context 设计
+分层本身不新鲜。六边形架构、DDD、依赖倒置，大家讲了很多年。Freedom 把这些约定写进框架：注册、注入、生命周期，不用每个项目重新约定一遍。
 
-### 领域模型支持
-- 聚合根（Aggregate Root）实现
-- 领域事件（Domain Events）支持
-- CQS（命令查询分离）模式
-- 实体（Entity）和值对象（Value Object）支持
+## 请求进来，先有一个 Worker
 
-### 数据处理
-- 自动化 CRUD 操作生成
-- PO（持久化对象）代码生成器
-- 多级缓存架构
-  - 一级缓存（内存）
-  - 二级缓存（分布式）
-  - 缓存击穿防护
+每个 HTTP 请求对应一个 Worker。日志、链路信息、事务句柄、请求级缓存、标准 context 都挂在它上面。
 
-### 消息和事件
-- 集成消息队列组件
-- 领域事件发布订阅
-- 事件驱动架构支持
+Service 和 Infra 从对象池里取，Repository、Factory 每次请求新建。对象可以复用，状态不共享。不用自己清缓存，也不用担心两个请求共用一个实例。
+
+在请求里开 goroutine，记得先调 `Worker.DeferRecycle()`。否则请求结束对象被回收，goroutine 里再用就晚了。
+
+## 依赖注入：少写点 new
+
+```go
+type UserController struct {
+    UserSev *domain.UserService
+}
+
+func (c *UserController) GetBy(id int) freedom.Result {
+    user, err := c.UserSev.Get(id)
+    return &infra.JSONResponse{Object: user, Error: err}
+}
+```
+
+Controller 里没有 `new`，也不用在 `main` 里手写一串对象再一个个塞进去。字段写上，框架按类型注入；`UserService` 里的 Repository 也一样。
+
+`GetBy(id int)` 对应 `GET /user/{id}`，参数也不用自己拆。
+
+## 事务只多一层 Execute
+
+比如转账：
+
+```go
+return cmd.tx.Execute(func() error {
+    cmd.fromAccount.Withdraw(cmd.amount)
+    cmd.toAccount.Deposit(cmd.amount)
+
+    if err := cmd.accountRepo.Save(cmd.fromAccount); err != nil {
+        return err
+    }
+    return cmd.accountRepo.Save(cmd.toAccount)
+})
+```
+
+Repository 还是那个 Repository，但拿到的 DB 已经换成事务里的。业务方法不用加 `tx` 参数，也不用把调用链一路改到底。上面两个 `Save` 要么都成功，要么都回滚。
+
+## 事件从实体里发出来
+
+```go
+func (u *User) ChangePassword(newPassword, oldPassword string) error {
+    if u.Password != oldPassword {
+        return errors.New("password error")
+    }
+    u.SetPassword(newPassword)
+
+    u.AddPubEvent(&event.ChangePassword{
+        UserID:      u.ID,
+        NewPassword: newPassword,
+        OldPassword: oldPassword,
+    })
+    return nil
+}
+```
+
+实体只负责记录事件。什么时候投递、投给谁，由基础设施决定。直接在这里发 Kafka 也不是不行，但事务一滚，消息已经发出去了，数据就对不上。接到事务后面，提交了才发。
+
+## 表结构直接生成代码
+
+```bash
+# MySQL
+freedom new-po --dsn "root:密码@tcp(127.0.0.1:3306)/mydb?charset=utf8"
+
+# PostgreSQL
+freedom new-po --driver postgres -d "host=127.0.0.1 port=5432 user=root password=123456 dbname=mydb sslmode=disable"
+
+# 或者给一份 JSON Schema
+freedom new-po --json ./domain/po/schema.json
+```
+
+生成的 PO 带 setter，改过哪些字段它自己记着。保存时只 update 这几个字段，不会整行覆盖。手写这些代码不算难，就是烦。
 
 ## 快速开始
 
-### 安装框架
-
 ```bash
-# 安装 Freedom 命令行工具
-$ go install github.com/8treenet/freedom/freedom@latest
+# 1. 安装 CLI
+go install github.com/8treenet/freedom/freedom@latest
 
-# 验证安装
-$ freedom version
-```
-### 创建新项目
+# 2. 生成项目
+freedom new-project myapp
+cd myapp
+go mod tidy
 
-```bash
-# 创建项目
-$ freedom new-project [项目名称]
-
-# 进入项目目录
-$ cd [项目名称]
-
-# 安装依赖
-$ go mod tidy
-
-# 运行服务
-$ go run main.go
+# 3. 跑起来
+go run main.go
 ```
 
-### 代码生成工具
+打开 `http://127.0.0.1:8000`，或者 `curl` 一下 `/ping`。
 
-```bash
-# 生成数据库相关代码（支持两种方式）
+## 目前支持
 
-# 1. 通过数据库连接生成（MySQL）
-$ freedom new-po --dsn "root:密码@tcp(127.0.0.1:3306)/数据库名?charset=utf8"
+| 能力 | 内容 |
+| :--- | :--- |
+| **架构** | 六边形架构、DDD、CQS、聚合、实体、值对象、领域事件 |
+| **运行时** | 请求级 Worker、依赖注入、对象池、服务定位器 |
+| **HTTP** | Iris MVC、HTTP/2、H2C、AutoTLS、中间件 |
+| **数据** | GORM、MySQL、PostgreSQL、Redis、两级实体缓存 |
+| **消息** | Kafka 生产者/消费者、领域事件投递 |
+| **治理** | Prometheus（HTTP / ORM / Client / Kafka）、Trace、请求日志、Recover |
+| **工程** | 项目脚手架、PO/CRUD 生成、单元测试工具、优雅停机 |
+| **配置** | TOML、YAML、环境变量指定配置目录 |
 
-# 2. 通过数据库连接生成（PostgreSQL）
-$ freedom new-po --driver "postgres" -d "host=127.0.0.1 port=5432 user=root password=123456 dbname=postgres sslmode=disable"
+## 文档
 
-# 3. 通过 JSON Schema 生成
-$ freedom new-po --json ./domain/po/schema.json
+| 文档 | 你会看到什么 |
+| :--- | :--- |
+| [路由指南](doc/route-guide.md) | 路由、参数、控制器 |
+| [服务指南](doc/service-guide.md) | 服务层如何编排业务 |
+| [PO 指南](doc/po-guide.md) | 持久化对象与数据库操作 |
+| [DDD 指南](doc/ddd-guide.md) | 实体、聚合、工厂、CQS |
+| [Worker 指南](doc/worker-guide.md) | 请求运行时与对象生命周期 |
+| [HTTP 客户端指南](doc/http-client-guide.md) | 客户端、链路透传、超时控制 |
 
-# 查看更多生成选项
-$ freedom new-po -h
-```
+## 示例
 
-## 文档指南
+不想翻文档的话，直接跑例子：
 
-### 核心文档
-- **[路由指南](doc/route-guide.md)** - HTTP 路由配置与 API 设计规范
-- **[服务指南](doc/service-guide.md)** - 服务层设计原则与业务逻辑实现
-- **[持久化对象指南](doc/po-guide.md)** - PO 对象使用说明与数据库操作最佳实践
-- **[HTTP 客户端指南](doc/http-client-guide.md)** - HTTP 客户端配置与请求处理
-- **[DDD 指南](doc/ddd-guide.md)** - 领域驱动设计实践与架构设计原则
-- **[Worker 指南](doc/worker-guide.md)** - Worker 机制详解与 Context 使用说明
+| 示例 | 适合看什么 |
+| :--- | :--- |
+| [base](example/base) | 最小闭环，先跑通 |
+| [http2](example/http2) | H2C 服务间调用、依赖倒置 |
+| [infra-example](example/infra-example) | 自定义 Infra、事务、Kafka、领域事件 |
+| [fshop](example/fshop) | 电商全链路：购物车、订单、库存、事件 |
 
-## 学习资源
+## 适合谁
 
-### 示例项目
-- **[基础教程](https://github.com/8treenet/freedom/blob/master/example/base)** - DDD 基础概念实践与框架核心功能演示
-- **[HTTP2 示例](https://github.com/8treenet/freedom/blob/master/example/http2)** - HTTP2 服务配置与依赖倒置实现
-- **[基础设施示例](https://github.com/8treenet/freedom/blob/master/example/infra-example)** - 事务组件、自定义组件开发、Kafka 集成与领域事件
-- **[电商系统示例](https://github.com/8treenet/freedom/blob/master/example/fshop)** - 完整电商领域实现，涵盖 CQS 模式、聚合根、实体值对象、领域事件、资源库模式及基础设施层集成
+如果你在做：
 
-## 贡献指南
+- 业务不只是 CRUD 的系统
+- 要长期维护、多人协作的 Go 服务
+- 想把领域模型从数据表里拆出来的团队
 
-欢迎提交 Issue 和 Pull Request 来帮助改进 Freedom 框架。在提交代码前，请确保：
+Freedom 会比较合适。
 
-- 代码符合 Go 语言规范
-- 添加了必要的测试用例
-- 更新了相关文档
+如果你只是想尽快把接口发出去，Gin、Echo、Iris 都比 Freedom 省事。DDD 有成本，Freedom 不打算把这件事说得很轻松。
 
-## 开源协议
+## 最后
 
-本项目采用 Apache 2.0 开源协议。详见 [LICENSE](https://github.com/8treenet/freedom/blob/master/LICENSE) 文件。
+Freedom 不保证架构不出问题。它能做的是先把请求、事务、缓存、注入这些事接好，让你打开 domain 时，里面只有业务。
 
+Issue、PR、文档修正都欢迎。用着顺手的话，点个 Star。
+
+[Apache 2.0](LICENSE) · [Issues](https://github.com/8treenet/freedom/issues) · [Releases](https://github.com/8treenet/freedom/releases)
